@@ -1,1 +1,1 @@
-# notes-k7q2
+Personal notes app.
