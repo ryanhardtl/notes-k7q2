@@ -250,6 +250,32 @@ input[type=range]{accent-color:var(--acc);width:100%;height:28px}
 .setrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .setrow:first-of-type{border-top:0}
 
+/* due dates, target duration, alerts */
+.due{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--panel);color:var(--soft);white-space:nowrap}
+.due.dtoday{background:light-dark(#fff7e8,#2a2418);color:#b7791f}
+.due.dover{background:light-dark(#fff1ee,#2a1c1a);color:var(--danger)}
+.ico{display:inline-flex;align-items:center;gap:3px;color:var(--faint);font-size:11px;white-space:nowrap}.ico svg{width:12px;height:12px;flex:none}
+.fx{display:grid;gap:14px;margin:6px 0}
+.fxf{display:grid;gap:6px;align-content:start}
+.fxf>label,.fxf>.lab{font-size:12px;font-weight:600;color:var(--soft)}
+.fxrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fx input[type=date],.fx input[type=time],.fx input[type=datetime-local],.fx select,.fx input[type=number]{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:7px 10px;font-size:16px;min-height:42px;-webkit-appearance:none;appearance:none}
+.fx select{-webkit-appearance:auto;appearance:auto;width:100%}
+.fx input[type=date]{min-width:150px;flex:1 1 150px}.fx input[type=time]{min-width:110px;flex:0 1 130px}.fx input[type=time]:disabled{opacity:.45}
+.fx input[type=datetime-local]{width:100%}
+.durpick{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.durpick button{padding:7px 12px;border:1px solid var(--line);border-radius:999px;font-size:13px;font-weight:600;color:var(--soft);min-height:38px}
+.durpick button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);background:var(--acc-bg)}
+.durpick input[type=number]{width:96px;min-height:38px}
+.addmore{flex-basis:100%;margin-top:6px;border-top:1px solid var(--line)}
+.addmore summary{margin-top:10px}
+.addmore .fx{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-top:12px}
+.alhint{font-size:12px;color:var(--soft);min-height:0}
+.mpill.dover{border-color:var(--danger)}.mpill.dtoday{border-color:#e0a84a}
+.mpill b{font-weight:700;font-size:10px;color:var(--danger);flex:none}.mpill.dtoday b{color:#b7791f}
+.duelist .srow{cursor:pointer}.duelist .srow:hover{background:var(--panel)}
+.duelist .t{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.duelist .t>span{flex:none}
+.stat.warn b{color:var(--danger)}
 @media(max-width:900px){.planner{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none}.mxgrid,.today,.focus,.weekgrid{grid-template-columns:minmax(0,1fr)}.tlwrap{max-height:none}}
 @media(max-width:600px){.tabs{overflow-x:auto;max-width:100%}.tabs button{padding:7px 11px}.qlab .sub{display:none}.datenav b{min-width:110px;font-size:14px}.top{gap:8px;position:static}.top .spacer{display:none}#gotoday{display:none}body[data-view=todo] .datenav,body[data-view=matrix] .datenav{display:none}.task{grid-template-columns:auto minmax(0,1fr)}.acts{grid-column:2}.flt{flex-wrap:nowrap!important;overflow-x:auto;padding-bottom:4px}.flt .chip{flex:none}.mx{height:max(420px,70vh)}.mpill{max-width:120px}.mxwrap{grid-template-columns:18px minmax(0,1fr)}.acts{opacity:1}.stats{gap:12px}.stat b{font-size:18px}.cols{gap:4px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -353,6 +379,7 @@ input[type=range]{accent-color:var(--acc);width:100%;height:28px}
     <div class="card"><h2>Hours per day</h2><div class="sub">Focus sessions plus time blocks you ticked off</div><div class="cols" id="wcols"></div></div>
     <div class="card"><h2>Where the time went</h2><div id="wareas"></div></div>
   </div>
+  <div class="card" style="margin-top:28px"><h2>Due this week</h2><div class="sub" id="wdsub"></div><div class="slist duelist" id="wdue"></div></div>
 </section>
 <p class="syncnote" id="syncnote"></p>
 </main>
@@ -406,8 +433,68 @@ function migrate(){
   S.sel=[];S.v=2}
 }
 migrate();
-let day=key(new Date()),view='todo',addArea=S.areas[0].id,addUrg=5,addImp=5,undoFn=null;
+let day=key(new Date()),view='todo',addArea=S.areas[0].id,addUrg=5,addImp=5,undoFn=null,addX={due:'',dueTime:'',est:0,alert:'',alertCustom:''},addOpen=false;
 const shown=t=>!S.sel.length||S.sel.includes(t.area);
+
+/* ---------- due dates, target duration, alerts (all optional task fields) ----------
+   t.due 'YYYY-MM-DD' (local date) · t.dueTime 'HH:MM' or absent · t.est target minutes
+   t.alert ''|'due'|'5'|'15'|'60'|'1440'|'custom' · t.alertAt absolute epoch ms the server sends the push at
+   t.mins stays what it always was: the minutes it actually took, logged when ticked off. */
+const EST=[5,15,30,60,90];
+const ALERTS=[['','No alert'],['due','At the due time'],['5','5 minutes before'],['15','15 minutes before'],['60','1 hour before'],['1440','1 day before'],['custom','At a date and time I choose']];
+const SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+const SVG_CLOCK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+let alertsOn=null;
+const parseLocal=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v||'');return m?new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]).getTime():0};
+const toLocalInput=ms=>{const d=new Date(ms);return key(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
+const fmtWhen=ms=>new Date(ms).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function alertAtOf(o){if(!o.alert)return 0;
+ if(o.alert==='custom')return parseLocal(o.alertCustom);
+ if(!o.due)return 0;const [y,m,d]=o.due.split('-').map(Number);const [hh,mm]=(o.dueTime||'09:00').split(':').map(Number);
+ const base=new Date(y,m-1,d,hh,mm).getTime();return isFinite(base)?base-(o.alert==='due'?0:+o.alert)*60000:0}
+const blankX=()=>({due:'',dueTime:'',est:0,alert:'',alertCustom:''});
+const xOf=t=>({due:t.due||'',dueTime:t.dueTime||'',est:+t.est||0,alert:t.alert||'',alertCustom:t.alert==='custom'&&t.alertAt?toLocalInput(t.alertAt):''});
+function applyX(t,o){const set=(k,v)=>{if(v)t[k]=v;else delete t[k]};
+ set('due',o.due);set('dueTime',o.due?o.dueTime:'');set('est',o.est>0?Math.round(o.est):0);
+ const at=alertAtOf(o);set('alert',at?o.alert:'');set('alertAt',at>Date.now()?at:0)}
+function dueInfo(t){if(!t||!t.due||t.done)return null;const n=new Date(),today=key(n),tm=new Date(n);tm.setDate(n.getDate()+1);
+ const over=t.due<today||(t.due===today&&!!t.dueTime&&t.dueTime<=pad(n.getHours())+':'+pad(n.getMinutes()));
+ const d=fromKey(t.due),diff=Math.round((d-fromKey(today))/864e5);
+ let lab=t.due===today?'Today':t.due===key(tm)?'Tomorrow':diff>1&&diff<7?d.toLocaleDateString(undefined,{weekday:'short'}):d.toLocaleDateString(undefined,{day:'numeric',month:'short'});
+ if(t.dueTime)lab+=' '+t.dueTime;
+ return {cls:over?'dover':t.due===today?'dtoday':'',lab:over?'Overdue · '+lab:lab,rank:over?0:t.due===today?1:2}}
+const dueRank=t=>{const i=dueInfo(t);return i?i.rank:2};
+const dueKey=t=>(t.due||'9999')+(t.dueTime||'99');
+const dueChip=t=>{const i=dueInfo(t);return i?`<span class="due ${i.cls}" title="Due">${esc(i.lab)}</span>`:''};
+const estChip=t=>t.est?`<span class="ico num" title="Target duration">${SVG_CLOCK}${dur(t.est)}</span>`:'';
+const bellChip=t=>!t.done&&t.alertAt>Date.now()?`<span class="ico" title="Alert ${esc(fmtWhen(t.alertAt))}">${SVG_BELL}</span>`:'';
+function moreHTML(p,o){const rel=!!o.due;
+ return `<div class="fx">
+ <div class="fxf"><label for="${p}-due">Due</label><div class="fxrow"><input type="date" id="${p}-due" value="${esc(o.due)}"><input type="time" id="${p}-tm" value="${esc(o.dueTime)}" aria-label="Due time (optional)" ${rel?'':'disabled'}><button type="button" class="ghost" id="${p}-dclr" ${rel?'':'hidden'}>Clear</button></div></div>
+ <div class="fxf"><span class="lab">Target duration</span><div class="durpick" id="${p}-est">${EST.map(m=>`<button type="button" data-m="${m}" aria-pressed="${o.est===m}">${dur(m)}</button>`).join('')}<input type="number" id="${p}-estc" min="1" max="900" inputmode="numeric" placeholder="Other, min" aria-label="Other target duration in minutes" value="${o.est&&!EST.includes(o.est)?o.est:''}"></div></div>
+ <div class="fxf"><label for="${p}-al">Alert</label><select id="${p}-al">${ALERTS.map(([v,n])=>`<option value="${v}" ${v===o.alert?'selected':''} ${v&&v!=='custom'&&!rel?'disabled':''}>${n}</option>`).join('')}</select>
+  <input type="datetime-local" id="${p}-alc" value="${esc(o.alertCustom)}" aria-label="Alert date and time" ${o.alert==='custom'?'':'hidden'}><div class="alhint" id="${p}-alh"></div></div></div>`}
+function wireMore(p,o){const $p=s=>document.getElementById(p+'-'+s);
+ const hint=()=>{const h=$p('alh');if(!h)return;const at=alertAtOf(o);let tx='';
+  if(!o.alert)tx=o.due?'':'Set a due date to get an alert before it, or choose a date and time.';
+  else if(!at)tx=o.alert==='custom'?'Choose when the alert should come.':'Set a due date first.';
+  else if(at<=Date.now())tx='That time has already passed, so no alert will be sent.';
+  else tx='Alert '+fmtWhen(at)+(!o.dueTime&&o.alert!=='custom'?' (no due time set, so it counts from 09:00)':'')+(alertsOn===false?'. Turn on alerts in Settings to get it on this device.':'');
+  h.textContent=tx};
+ const sync=()=>{$p('tm').disabled=!o.due;$p('dclr').hidden=!o.due;
+  [...$p('al').options].forEach(op=>{if(op.value&&op.value!=='custom')op.disabled=!o.due});
+  if(!o.due&&o.alert&&o.alert!=='custom'){o.alert='';$p('al').value=''}
+  $p('alc').hidden=o.alert!=='custom';hint()};
+ const onDue=e=>{o.due=e.target.value;if(!o.due){o.dueTime='';$p('tm').value=''}sync()};$p('due').oninput=onDue;$p('due').onchange=onDue;
+ const onTm=e=>{o.dueTime=e.target.value;sync()};$p('tm').oninput=onTm;$p('tm').onchange=onTm;
+ $p('dclr').onclick=()=>{o.due='';o.dueTime='';$p('due').value='';$p('tm').value='';sync()};
+ const pressed=()=>$p('est').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(+x.dataset.m===o.est)));
+ $p('est').onclick=e=>{const b=e.target.closest('button');if(!b)return;const m=+b.dataset.m;o.est=o.est===m?0:m;$p('estc').value='';pressed()};
+ $p('estc').oninput=e=>{const v=Math.round(+e.target.value);o.est=v>0?Math.min(v,900):0;pressed()};
+ $p('al').onchange=e=>{o.alert=e.target.value;if(o.alert==='custom'&&!o.alertCustom){const base=alertAtOf({...o,alert:'due'})||Date.now()+3600000;o.alertCustom=toLocalInput(Math.ceil(base/300000)*300000);$p('alc').value=o.alertCustom}sync()};
+ const onAlc=e=>{o.alertCustom=e.target.value;hint()};$p('alc').oninput=onAlc;$p('alc').onchange=onAlc;
+ sync()}
+
 
 /* ---------- saving + sync (Supabase) ---------- */
 const SB_URL='https://gtisiitfxlyecwqdgojm.supabase.co',SB_KEY='sb_publishable_HdNcjF0yp5XHwJ4qsGcvbw_9UzSsrHf';
@@ -456,7 +543,7 @@ function listen(){
 async function startSync(user){
  me=user;$('#auth').classList.remove('on');note('Syncing…');
  if(!user)return;
- await pull();listen();
+ await pull();listen();checkAlerts();
 }
 function stopSync(){me=null;if(chan){sb.removeChannel(chan);chan=null}}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
@@ -496,7 +583,53 @@ function installHelp(){
  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  modal.innerHTML=`<h2>${ios?'Add to Home Screen':'Add to Dock'}</h2><div class="sub" style="margin-bottom:12px">${ios?'In Safari, tap the Share button (square with an arrow), then <b>Add to Home Screen</b>.':'In Safari on your Mac, choose <b>File → Add to Dock</b>. In Chrome or Edge, use the install icon at the right of the address bar.'}</div><div class="mfoot"><span></span><button class="pill" id="m-x">Got it</button></div>`;
  scrim.classList.add('on');$('#m-x').onclick=close}
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&(location.protocol==='https:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname)))navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+/* ---------- alerts (Web Push) ---------- */
+const VAPID_PUB='BM16FI9VmOHiJefc1iLEzzctCT5A4EH92o3xgUmJXsNmJiQp2bt3UzkTG5XkozJE3mqNiDhKpntJh1S9P_n4wJM';
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const b64u=s=>{const r=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+async function currentSub(){if(!pushOK())return null;const r=await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null}
+function deviceName(){const u=navigator.userAgent;
+ const dev=/iPhone/.test(u)?'iPhone':(/iPad/.test(u)||isIOS)?'iPad':/Macintosh/.test(u)?'Mac':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows':'Computer';
+ const br=/Edg\//.test(u)?'Edge':/(Chrome|CriOS)\//.test(u)?'Chrome':/Firefox|FxiOS/.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'Browser';
+ return dev+' · '+(standalone?'app':br)}
+async function saveSub(sub){const j=sub.toJSON();
+ const {error}=await sb.from('push_subscriptions').upsert({user_id:me.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,device:deviceName(),last_seen_at:new Date().toISOString()},{onConflict:'endpoint'});
+ if(error)throw error}
+async function enableAlerts(){
+ const perm=await Notification.requestPermission();
+ if(perm!=='granted'){const e=new Error('denied');e.userMsg='Notifications weren\u2019t allowed, so alerts stay off';throw e}
+ let reg=await navigator.serviceWorker.getRegistration();if(!reg)await navigator.serviceWorker.register('sw.js');
+ reg=await navigator.serviceWorker.ready;
+ const ak=b64u(VAPID_PUB);let s=await reg.pushManager.getSubscription();
+ if(s&&s.options&&s.options.applicationServerKey){const old=new Uint8Array(s.options.applicationServerKey);if(old.length!==ak.length||old.some((v,i)=>v!==ak[i])){await s.unsubscribe();s=null}}
+ if(!s)s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:ak});
+ await saveSub(s);alertsOn=true}
+async function disableAlerts(){const s=await currentSub();if(s){await sb.from('push_subscriptions').delete().eq('endpoint',s.endpoint);await s.unsubscribe()}alertsOn=false}
+async function testAlert(){toast('Sending a test alert…');
+ try{const {data,error}=await sb.functions.invoke('daybook-push',{body:{test:true}});if(error)throw error;
+  toast(data&&data.sent?`Test alert sent to ${data.sent} device${data.sent>1?'s':''}`:'No device has alerts turned on yet')}
+ catch(e){toast('Couldn\u2019t send a test alert. Check your connection.')}}
+async function checkAlerts(){if(!me||!pushOK())return;try{const s=await currentSub();alertsOn=!!s&&Notification.permission==='granted';if(alertsOn)await saveSub(s)}catch(e){}}
+async function drawAlertRow(){const sub=$('#m-alsub'),box=$('#m-albtn');if(!sub)return;
+ const set=(t,b)=>{if(!document.body.contains(sub))return;sub.innerHTML=t;box.innerHTML=b||''};
+ if(!me)return set('Sign in to get task alerts on your devices.');
+ if(isIOS&&!standalone)return set('On iPhone and iPad, alerts only work from the Home Screen app. In Safari tap Share, then <b>Add to Home Screen</b>. Open Daybook from that icon and turn alerts on here.');
+ if(!pushOK())return set('This browser can\u2019t show alerts. Try Safari or Chrome.');
+ if(Notification.permission==='denied')return set(isIOS?'Notifications are blocked for Daybook. Turn them on in iPhone Settings → Notifications → Daybook, then come back.':'Notifications are blocked for Daybook. Allow them in your browser settings (on a Mac also System Settings → Notifications), then come back.');
+ let s=null;try{s=await currentSub()}catch(e){}
+ if(s&&Notification.permission==='granted'){alertsOn=true;
+  set('On for this device. Task alerts arrive here even when Daybook is closed.','<button class="ghost" id="m-altest">Send test</button><button class="ghost" id="m-aloff">Turn off</button>');
+  $('#m-altest').onclick=testAlert;
+  $('#m-aloff').onclick=async()=>{try{await disableAlerts();toast('Alerts turned off on this device')}catch(e){toast('Couldn\u2019t turn alerts off')}drawAlertRow()}}
+ else{alertsOn=false;
+  set('Get a notification at each task\u2019s alert time, even with Daybook closed. Turn this on once on each device.'+(isIOS?'':' On iPhone and iPad it only works from the Home Screen app.'),'<button class="pill" id="m-alon">Enable alerts</button>');
+  $('#m-alon').onclick=async()=>{$('#m-alon').disabled=true;
+   try{await enableAlerts();toast('Alerts are on for this device')}catch(e){toast(e&&e.userMsg?e.userMsg:'Couldn\u2019t turn on alerts'+(e&&e.message?': '+e.message:''))}
+   drawAlertRow()}}
+}
 
 /* ---------- helpers ---------- */
 const area=id=>S.areas.find(a=>a.id===id)||{name:'No company',color:'#a3a6ad'};
@@ -523,7 +656,9 @@ function renderAddOpts(){
  $('#addopts').innerHTML='<span class="sub" style="align-self:center;margin-right:4px">For</span>'+S.areas.map(a=>`<button type="button" class="chip" data-a="${a.id}" aria-pressed="${a.id===addArea}"><i style="background:${a.color}"></i>${esc(a.name)}</button>`).join('')
   +`<div style="flex-basis:100%"></div><div class="sl" style="flex:1 1 220px"><label for="a-u">Urgent</label><input type="range" id="a-u" min="0" max="10" value="${addUrg}"><output class="num" id="a-uo">${addUrg}</output></div>
   <div class="sl" style="flex:1 1 220px"><label for="a-i">Important</label><input type="range" id="a-i" min="0" max="10" value="${addImp}"><output class="num" id="a-io">${addImp}</output></div>
-  <span class="qtag ${quad({urg:addUrg,imp:addImp})}" id="a-q" style="align-self:center">${qOf(quad({urg:addUrg,imp:addImp})).n}</span>`;
+  <span class="qtag ${quad({urg:addUrg,imp:addImp})}" id="a-q" style="align-self:center">${qOf(quad({urg:addUrg,imp:addImp})).n}</span>
+  <details class="addmore" id="addmore" ${addOpen||addX.due||addX.est||addX.alert?'open':''}><summary>+ Due date, target duration, alert</summary>${moreHTML('a',addX)}</details>`;
+ wireMore('a',addX);$('#addmore').ontoggle=e=>{addOpen=e.target.open};
  const u=$('#a-u'),i=$('#a-i'),upd=()=>{addUrg=+u.value;addImp=+i.value;$('#a-uo').textContent=addUrg;$('#a-io').textContent=addImp;const k=quad({urg:addUrg,imp:addImp});$('#a-q').className='qtag '+k;$('#a-q').textContent=qOf(k).n};
  u.oninput=upd;i.oninput=upd;
 }
@@ -535,24 +670,27 @@ function renderFilters(){const f=filterHTML();$('#filters').innerHTML=f;$('#mfil
 function onFilter(e){const b=e.target.closest('button');if(!b)return;const f=b.dataset.f;
  if(f==='all')S.sel=[];else{S.sel=S.sel.includes(f)?S.sel.filter(x=>x!==f):[...S.sel,f];if(S.sel.length===S.areas.length)S.sel=[]}
  save();render()}
-$('#addopts').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a){addArea=b.dataset.a;renderAddOpts()}};
+$('#addopts').onclick=e=>{const b=e.target.closest('button');if(!b||b.closest('.addmore'))return;if(b.dataset.a){addArea=b.dataset.a;renderAddOpts()}};
 $('#filters').onclick=onFilter;$('#mfilters').onclick=onFilter;$('#pfilters').onclick=onFilter;
 $('#addform').onsubmit=e=>{e.preventDefault();const t=$('#addtitle').value.trim();if(!t)return;
- S.tasks.push({id:uid(),title:t,area:addArea,urg:addUrg,imp:addImp,done:false,doneAt:0,created:Date.now()});$('#addtitle').value='';save();render()};
+ const nt={id:uid(),title:t,area:addArea,urg:addUrg,imp:addImp,done:false,doneAt:0,created:Date.now()};applyX(nt,addX);
+ S.tasks.push(nt);$('#addtitle').value='';addX=blankX();save();render();
+ if(nt.alertAt&&alertsOn===false)toast('Task added. Turn on alerts in Settings to get its alert on this device.')};
 
 const nowMin=()=>{const n=new Date();return n.getHours()*60+n.getMinutes()};
 const byScore=(a,b)=>(b.imp+b.urg)-(a.imp+a.urg)||a.created-b.created;
+const byDue=(a,b)=>dueRank(a)-dueRank(b)||(dueRank(a)<2?dueKey(a).localeCompare(dueKey(b)):0)||byScore(a,b);
 const ago=t=>{const d=key(new Date(t.doneAt));return d===key(new Date())?'today':fromKey(d).toLocaleDateString(undefined,{day:'numeric',month:'short'})};
 function rowHTML(t,where){const q=quad(t),a=area(t.area);
  const planned=S.blocks.find(b=>b.taskId===t.id&&b.date===(where==='plan'?day:key(new Date()))&&!b.done);
  return `<div class="prow ${t.done?'done':''}" draggable="${!t.done}" data-id="${t.id}">
   <button class="check ${t.done?'on':''}" data-act="done" aria-label="${t.done?'Mark not done':'Mark done'}"></button>
-  <div><div class="ttl">${esc(t.title)}</div><div class="sm">${t.done?`<span class="tiny">${t.mins?dur(t.mins)+' · ':''}${ago(t)}</span>`
-   :`<span class="qtag ${q}">${qOf(q).n}</span><span class="tiny num">U${t.urg} · I${t.imp}</span>${where==='plan'?`<span class="tiny">· ${esc(a.name)}</span>`:''}${planned?`<span class="tiny">· planned ${hm(planned.start)}</span>`:''}`}</div></div>
+  <div><div class="ttl">${esc(t.title)}</div><div class="sm">${t.done?`<span class="tiny">${t.mins?dur(t.mins)+(t.est?' of '+dur(t.est)+' target':'')+' · ':''}${ago(t)}</span>`
+   :`${dueChip(t)}<span class="qtag ${q}">${qOf(q).n}</span><span class="tiny num">U${t.urg} · I${t.imp}</span>${estChip(t)}${bellChip(t)}${where==='plan'?`<span class="tiny">· ${esc(a.name)}</span>`:''}${planned?`<span class="tiny">· planned ${hm(planned.start)}</span>`:''}`}</div></div>
   <div class="acts">${t.done?'':`<button data-act="plan">Plan</button>`}<button data-act="edit">Edit</button></div></div>`}
 function renderBoards(){
  const cols=S.sel.length?S.areas.filter(a=>S.sel.includes(a.id)):S.areas;
- $('#boards').innerHTML=cols.map(a=>{const ts=S.tasks.filter(t=>t.area===a.id),open=ts.filter(t=>!t.done).sort(byScore),done=ts.filter(t=>t.done).sort((x,y)=>y.doneAt-x.doneAt);
+ $('#boards').innerHTML=cols.map(a=>{const ts=S.tasks.filter(t=>t.area===a.id),open=ts.filter(t=>!t.done).sort(byDue),done=ts.filter(t=>t.done).sort((x,y)=>y.doneAt-x.doneAt);
   return `<div class="panel" data-area="${a.id}"><div class="phead" style="background:${tint(a.color,.08)}"><i style="background:${a.color}"></i><div style="flex:1"><b style="display:block">${esc(a.name)}</b><span>${open.length} to do · ${done.length} done</span></div></div>
   <form class="pquick" data-area="${a.id}" style="margin-top:10px"><input placeholder="+ Add task" aria-label="Add a task to ${esc(a.name)}"></form>
   <div class="pbody"><div class="psec"><span>TO DO</span></div>${open.length?open.map(t=>rowHTML(t,'todo')).join(''):'<div class="empty" style="padding:6px 10px">All clear.</div>'}
@@ -561,7 +699,7 @@ function renderBoards(){
 function renderPlanList(){
  const open=S.tasks.filter(t=>!t.done&&shown(t));
  $('#plist').innerHTML=open.length?S.areas.filter(a=>open.some(t=>t.area===a.id)).map(a=>`<div class="psec" style="padding-left:4px"><span style="display:flex;gap:6px;align-items:center"><i style="width:8px;height:8px;border-radius:50%;background:${a.color}"></i>${esc(a.name)}</span></div>`
-  +open.filter(t=>t.area===a.id).sort(byScore).map(t=>rowHTML(t,'plan').replace(`<span class="tiny">· ${esc(a.name)}</span>`,'')).join('')).join('')
+  +open.filter(t=>t.area===a.id).sort(byDue).map(t=>rowHTML(t,'plan').replace(`<span class="tiny">· ${esc(a.name)}</span>`,'')).join('')).join('')
   :'<div class="empty">No open tasks. Add some on the To Do List.</div>';
 }
 function onRow(e){const b=e.target.closest('[data-act]');if(!b)return;const t=S.tasks.find(x=>x.id===b.closest('.prow').dataset.id);if(!t)return;
@@ -593,7 +731,7 @@ function placeEndingNow(b,mins){const end=Math.max(DAY0+5,Math.min(DAY1,nowMin()
 function finishFlow(t,block){
  const today=key(new Date());
  const b=block||S.blocks.find(x=>x.taskId===t.id&&x.date===today&&!x.done);
- askMinutes(t.title,b?b.dur:30,mins=>{
+ askMinutes(t.title,b?b.dur:(t.est||30),mins=>{
   const before=JSON.stringify(S);
   t.done=true;t.doneAt=Date.now();t.mins=mins;
   let msg='Done';
@@ -616,7 +754,7 @@ function freeSlot(len){const bs=S.blocks.filter(b=>b.date===day).sort((a,b)=>a.s
  let s=Math.max(DAY0,Math.min(nowM,DAY1-len));
  for(const b of bs){if(s+len<=b.start)break;if(b.start+b.dur>s)s=b.start+b.dur}
  return Math.min(s,DAY1-len)}
-function planTask(t){const len=60;const s=freeSlot(len);S.blocks.push({id:uid(),date:day,start:s,dur:len,title:t.title,area:t.area,taskId:t.id,done:false});save();render();
+function planTask(t){const len=t.est||60;const s=freeSlot(len);S.blocks.push({id:uid(),date:day,start:s,dur:len,title:t.title,area:t.area,taskId:t.id,done:false});save();render();
  toast(`Planned ${fromKey(day).toLocaleDateString(undefined,{weekday:'short'})} at ${hm(s)} — see Day Planner`);if(view==='plan')scrollTo(s)}
 
 /* ---------- timeline ---------- */
@@ -633,7 +771,11 @@ function renderTimeline(){
  if(day===key(new Date())){const n=new Date(),m=n.getHours()*60+n.getMinutes();if(m>=DAY0&&m<=DAY1)h+=`<div class="now" style="top:${m-DAY0}px"></div>`}
  tl.innerHTML=h+'<div class="ghostline" id="ghost"></div>';
  const planned=bs.reduce((s,b)=>s+b.dur,0),doneM=bs.filter(b=>b.done).reduce((s,b)=>s+b.dur,0)+S.sessions.filter(s=>s.date===day&&!s.blockId).reduce((s,x)=>s+x.mins,0);
- $('#daystats').innerHTML=`<div class="stat"><b class="num">${dur(planned)}</b><span>planned</span></div><div class="stat"><b class="num">${dur(Math.max(0,9*60-planned))}</b><span>free of a 9h day</span></div><div class="stat"><b class="num">${dur(doneM)}</b><span>done</span></div>`;
+ const isT=day===key(new Date()),dueT=S.tasks.filter(t=>!t.done&&t.due&&(t.due===day||(isT&&t.due<day))&&!bs.some(b=>b.taskId===t.id)),need=dueT.reduce((s,t)=>s+(+t.est||0),0);
+ $('#daystats').innerHTML=`<div class="stat"><b class="num">${dur(planned)}</b><span>planned</span></div>`
+  +(planned>9*60?`<div class="stat warn"><b class="num">${dur(planned-9*60)}</b><span>over a 9h day</span></div>`:`<div class="stat"><b class="num">${dur(9*60-planned)}</b><span>free of a 9h day</span></div>`)
+  +(dueT.length?`<div class="stat${need>Math.max(0,9*60-planned)?' warn':''}" title="Open tasks due ${isT?'today or overdue':'this day'} that aren't on the planner yet"><b class="num">${dueT.length}</b><span>due, not planned${need?' · '+dur(need):''}</span></div>`:'')
+  +`<div class="stat"><b class="num">${dur(doneM)}</b><span>done</span></div>`;
 }
 const yToMin=y=>Math.round((y+DAY0)/SNAP)*SNAP;
 function scrollTo(m){$('#tlwrap').scrollTop=Math.max(0,m-DAY0-120)}
@@ -643,7 +785,7 @@ tl.addEventListener('dragover',e=>{e.preventDefault();const r=tl.getBoundingClie
 tl.addEventListener('dragleave',e=>{if(!tl.contains(e.relatedTarget))$('#ghost').style.display='none'});
 tl.addEventListener('drop',e=>{e.preventDefault();$('#ghost').style.display='none';const t=S.tasks.find(x=>x.id===e.dataTransfer.getData('text/plain'));if(!t)return;
  const r=tl.getBoundingClientRect();const m=Math.min(DAY1-60,Math.max(DAY0,yToMin(e.clientY-r.top-15)));
- S.blocks.push({id:uid(),date:day,start:m,dur:60,title:t.title,area:t.area,taskId:t.id,done:false});save();render()});
+ const len=t.est||60;S.blocks.push({id:uid(),date:day,start:Math.min(m,DAY1-len),dur:len,title:t.title,area:t.area,taskId:t.id,done:false});save();render()});
 
 let drag=null;
 tl.addEventListener('pointerdown',e=>{const el=e.target.closest('.blk');
@@ -683,17 +825,19 @@ function editBlock(b){const isNew=!b.id;
   if(!b.done)$('#m-fin').onclick=()=>{close();finishBlock(b)};
   $('#m-foc').onclick=()=>{pickFocus({title:b.title,area:b.area,taskId:b.taskId,blockId:b.id,len:b.dur});close();go('focus')}}
 }
-function editTask(t,isNew){
+function editTask(t,isNew){const mx_=xOf(t);
  modal.innerHTML=`<h2>${isNew?'New task':'Task'}</h2><div class="field"><label for="m-t">What</label><input id="m-t" value="${esc(t.title)}"></div>
  <div class="row2"><div class="field"><label for="m-a">Company</label><select id="m-a">${areaOpts(t.area)}</select></div>
  <div class="field"><label>Lands in</label><span class="qtag ${quad(t)}" id="m-q" style="justify-self:start;margin-top:8px">${qOf(quad(t)).n}</span></div></div>
  <div class="sl"><label for="m-u">Urgent</label><input type="range" id="m-u" min="0" max="10" value="${t.urg}"><output class="num" id="m-uo">${t.urg}</output></div>
  <div class="sl"><label for="m-i">Important</label><input type="range" id="m-i" min="0" max="10" value="${t.imp}"><output class="num" id="m-io">${t.imp}</output></div>
+ ${moreHTML('m',mx_)}
  <div class="mfoot"><button class="ghost danger" id="m-del">Delete</button><div><button class="ghost" id="m-x">Cancel</button><button class="pill" id="m-ok">Save</button></div></div>`;
- scrim.classList.add('on');if(isNew)setTimeout(()=>$('#m-t').focus(),30);
+ scrim.classList.add('on');if(isNew)setTimeout(()=>$('#m-t').focus(),30);wireMore('m',mx_);
  const mu=$('#m-u'),mi=$('#m-i'),mupd=()=>{$('#m-uo').textContent=mu.value;$('#m-io').textContent=mi.value;const k=quad({urg:+mu.value,imp:+mi.value});$('#m-q').className='qtag '+k;$('#m-q').textContent=qOf(k).n};mu.oninput=mupd;mi.oninput=mupd;
  $('#m-x').onclick=close;
- $('#m-ok').onclick=()=>{const title=$('#m-t').value.trim();if(isNew&&!title){$('#m-t').focus();return}t.title=title||t.title;t.area=$('#m-a').value;t.urg=+mu.value;t.imp=+mi.value;if(isNew)S.tasks.push(t);save();close();render()};
+ $('#m-ok').onclick=()=>{const title=$('#m-t').value.trim();if(isNew&&!title){$('#m-t').focus();return}t.title=title||t.title;t.area=$('#m-a').value;t.urg=+mu.value;t.imp=+mi.value;const hadAt=t.alertAt;applyX(t,mx_);if(isNew)S.tasks.push(t);save();close();render();
+  if(t.alertAt&&t.alertAt!==hadAt&&t.alertAt>Date.now())toast('Alert set for '+fmtWhen(t.alertAt)+(alertsOn===false?'. Turn on alerts in Settings to get it on this device.':''))};
  $('#m-t').onkeydown=e=>{if(e.key==='Enter')$('#m-ok').click()};
  if(isNew)$('#m-del').style.visibility='hidden';
  $('#m-del').onclick=()=>{snapshotUndo('Task deleted');S.tasks=S.tasks.filter(x=>x.id!==t.id);save();close();render()};
@@ -714,11 +858,12 @@ $('#setbtn').onclick=()=>{
  <div class="setrow"><div><b>Account</b><div class="sub">${me?esc(me.email):'Not signed in — saved on this device only'}</div></div>${me?'<button class="ghost" id="m-out">Sign out</button>':'<button class="pill" id="m-in">Sign in</button>'}</div>
  <div class="setrow"><div><b>Sync</b><div class="sub">${esc($('#syncnote').textContent)}</div></div>${me?'<button class="ghost" id="m-sync">Sync now</button>':''}</div>
  ${standalone?'':'<div class="setrow"><div><b>Install</b><div class="sub">Add Daybook to your iPhone Home Screen or Mac Dock</div></div><button class="ghost" id="m-inst">How to</button></div>'}
+ <div class="setrow"><div><b>Alerts</b><div class="sub" id="m-alsub">Checking…</div></div><div id="m-albtn" style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;flex:none"></div></div>
  <div class="setrow"><div><b>Export</b><div class="sub">Download all your tasks and plans as a file</div></div><button class="ghost" id="m-exp">Export</button></div>
  <div class="setrow"><div><b>Import</b><div class="sub">Replace everything with a Daybook export file</div></div><button class="ghost" id="m-imp">Import</button></div>
  <input type="file" id="m-file" accept=".json,application/json" hidden>
  <div class="mfoot"><span class="sub">${S.tasks.length} tasks · ${S.blocks.length} blocks · ${S.sessions.length} sessions</span><button class="pill" id="m-x">Done</button></div>`;
- scrim.classList.add('on');$('#m-x').onclick=close;
+ scrim.classList.add('on');$('#m-x').onclick=close;drawAlertRow();
  if(me){$('#m-out').onclick=async()=>{close();await sb.auth.signOut()};$('#m-sync').onclick=()=>{pull();close();toast('Syncing…')}}
  else $('#m-in').onclick=()=>{close();localStorage.removeItem('daybook_local');showAuth()};
  $('#m-exp').onclick=exportData;if(!standalone)$('#m-inst').onclick=()=>{close();setTimeout(installHelp,0)};
@@ -766,7 +911,7 @@ function renderFocus(){const f=F(),r=remaining(),a=area(f.area);
  $('#fsub').textContent=dur(ss.reduce((s,x)=>s+x.mins,0))+' focused on '+fromKey(day).toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'short'});
  $('#slist').innerHTML=ss.length?ss.map(s=>`<div class="srow"><i style="background:${area(s.area).color}"></i><div><div style="font-weight:500">${esc(s.title)}</div><div class="t num">${hm(s.start)} · ${esc(area(s.area).name)}</div></div><b class="num">${dur(s.mins)}</b></div>`).join(''):'<div class="empty">No sessions yet. Pick a task and press Start.</div>';
 }
-$('#ftask').onchange=e=>{const t=S.tasks.find(x=>x.id===e.target.value);if(t){pickFocus({title:t.title,area:t.area,taskId:t.id});render()}};
+$('#ftask').onchange=e=>{const t=S.tasks.find(x=>x.id===e.target.value);if(t){pickFocus({title:t.title,area:t.area,taskId:t.id,len:t.est});render()}};
 $('#presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;const f=F();f.len=+b.dataset.m;f.remaining=f.len*60;save();render()};
 $('#fctl').onclick=e=>{const c=e.target.closest('button')?.dataset.c;const f=F();if(!c)return;
  if(c==='start'){if(!f.title){f.title='Focus time'}if(!f.startedAt)f.startedAt=Date.now();f.endsAt=Date.now()+remaining()*1000;f.running=true}
@@ -801,7 +946,13 @@ function renderWeek(){const d=fromKey(day);const mon=new Date(d);mon.setDate(d.g
  const rows=Object.entries(tot).sort((a,b)=>b[1]-a[1]);
  $('#wareas').innerHTML=rows.length?rows.map(([k,v])=>{const a=area(k);return `<div class="arow"><div class="n"><i style="background:${a.color}"></i>${esc(a.name)}</div><b class="num">${dur(v)} <span class="sub">${Math.round(v/all*100)}%</span></b><div class="bar"><div style="width:${v/rows[0][1]*100}%;background:${a.color}"></div></div></div>`}).join('')
   :'<div class="empty">Finish a focus session, or tick a time block as done, and it shows up here.</div>';
+ const k0=key(days[0]),k6=key(days[6]),inWeek=tk>=k0&&tk<=k6;
+ const dl=S.tasks.filter(t=>!t.done&&t.due&&((t.due>=k0&&t.due<=k6)||(inWeek&&t.due<k0))).sort((a,b)=>dueKey(a).localeCompare(dueKey(b)));
+ const need=dl.reduce((s,t)=>s+(+t.est||0),0);
+ $('#wdsub').textContent=dl.length?`${dl.length} open task${dl.length>1?'s':''}${need?' · '+dur(need)+' of target time':''}${inWeek&&dl.some(t=>t.due<k0)?' · includes overdue ones':''}`:'Nothing due this week. Give a task a due date and it shows up here.';
+ $('#wdue').innerHTML=dl.map(t=>{const a=area(t.area);return `<div class="srow" data-id="${t.id}"><i style="background:${a.color}"></i><div><div style="font-weight:500">${esc(t.title)}</div><div class="t">${dueChip(t)}<span>${esc(a.name)}</span>${bellChip(t)}</div></div><b class="num">${t.est?dur(t.est):''}</b></div>`}).join('');
 }
+$('#wdue').onclick=e=>{const r=e.target.closest('[data-id]');const t=r&&S.tasks.find(x=>x.id===r.dataset.id);if(t)editTask(t)};
 
 /* ---------- matrix ---------- */
 const mx=$('#mx');
@@ -813,15 +964,16 @@ function renderMatrix(){
  const open=S.tasks.filter(t=>!t.done&&shown(t));
  const W=mx.clientWidth||800,H=mx.clientHeight||600,mw=W<500?120:150,placed=[];
  const pos=[...open].sort((a,b)=>(b.imp+b.urg)-(a.imp+a.urg)).map(t=>{
-  const w=Math.min(mw,26+t.title.length*6.6),x=Math.max(w/2+4,Math.min(W-w/2-4,px(t.urg)/100*W)),y0=py(t.imp)/100*H;let y=y0,tries=0;
+  const w=Math.min(mw,26+t.title.length*6.6+(dueRank(t)<2?44:0)),x=Math.max(w/2+4,Math.min(W-w/2-4,px(t.urg)/100*W)),y0=py(t.imp)/100*H;let y=y0,tries=0;
   const hit=()=>placed.some(p=>Math.abs(p.x-x)<(p.w+w)/2+4&&Math.abs(p.y-y)<28);
   while(hit()&&tries<12){tries++;y=y0+(tries%2?1:-1)*28*Math.ceil(tries/2)}
   y=Math.max(16,Math.min(H-16,y));placed.push({x,y,w});return {t,x,y}});
  h+=pos.map(({t,x,y})=>{const a=area(t.area);
-  return `<div class="mpill" data-id="${t.id}" title="${esc(t.title)} — ${esc(a.name)} · urgent ${t.urg}, important ${t.imp}" style="left:${x/W*100}%;top:${y/H*100}%"><i style="background:${a.color}"></i><span>${esc(t.title)}</span></div>`}).join('');
+  const di=dueInfo(t);
+  return `<div class="mpill ${di?di.cls:''}" data-id="${t.id}" title="${esc(t.title)} — ${esc(a.name)} · urgent ${t.urg}, important ${t.imp}${di?' · due '+esc(di.lab):''}${t.est?' · target '+dur(t.est):''}" style="left:${x/W*100}%;top:${y/H*100}%"><i style="background:${a.color}"></i><span>${esc(t.title)}</span>${di&&di.rank<2?`<b>${di.rank?'today':'overdue'}</b>`:''}</div>`}).join('');
  mx.innerHTML=h;
- $('#qsum').innerHTML=Q.map(q=>{const g=open.filter(t=>quad(t)===q.k).sort((a,b)=>(b.imp+b.urg)-(a.imp+a.urg));
-  return `<div class="qrow"><h3><span class="qtag ${q.k}">${q.n}</span><span class="num">${g.length}</span></h3><p>${q.d}</p>${g.length?`<ol>${g.slice(0,5).map(t=>`<li>${esc(t.title)} <span class="sub">· ${esc(area(t.area).name)}</span></li>`).join('')}</ol>${g.length>5?`<p>+ ${g.length-5} more</p>`:''}`:''}</div>`}).join('');
+ $('#qsum').innerHTML=Q.map(q=>{const g=open.filter(t=>quad(t)===q.k).sort(byDue);
+  return `<div class="qrow"><h3><span class="qtag ${q.k}">${q.n}</span><span class="num">${g.length}</span></h3><p>${q.d}</p>${g.length?`<ol>${g.slice(0,5).map(t=>`<li>${esc(t.title)} <span class="sub">· ${esc(area(t.area).name)}</span> ${dueChip(t)}</li>`).join('')}</ol>${g.length>5?`<p>+ ${g.length-5} more</p>`:''}`:''}</div>`}).join('');
 }
 let mdrag=null;
 const mxScore=e=>{const r=mx.getBoundingClientRect();const u=Math.round(((e.clientX-r.left)/r.width*100-5)/9),i=Math.round((95-(e.clientY-r.top)/r.height*100)/9);return {u:Math.max(0,Math.min(10,u)),i:Math.max(0,Math.min(10,i))}};
