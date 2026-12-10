@@ -1,7 +1,7 @@
 // Daybook service worker: network-first for the app shell so updates show up immediately,
 // falling back to the last cached copy when offline. Never caches Supabase API traffic.
 // Also shows task alerts sent as Web Push by the daybook-push Edge Function.
-const CACHE='daybook-shell-v2';
+const CACHE='daybook-shell-v3';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./','./index.html','./manifest.webmanifest','./icon-192.png','./apple-touch-icon.png']).catch(()=>{})))});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daybook-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
